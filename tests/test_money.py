@@ -20,3 +20,29 @@ def test_over_precision_rejected():
 
 def test_negative():
     assert from_base_units(to_base_units("-1.5", 18), 18) == "-1.5"
+
+
+def test_decimal_context_preserved():
+    from decimal import getcontext, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 28
+        assert to_base_units("24.28", 18) == 24280000000000000000
+        assert getcontext().prec == 28
+
+
+def test_import_preserves_decimal_context():
+    import subprocess
+    import sys
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from decimal import getcontext; "
+            "getcontext().prec = 28; "
+            "import termix_platform_sdk.money; "
+            "assert getcontext().prec == 28",
+        ],
+        check=True,
+    )

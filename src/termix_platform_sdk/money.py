@@ -1,17 +1,18 @@
 """Money helpers. Amounts are decimal STRINGS on the wire; never use float."""
 from __future__ import annotations
 
-from decimal import Decimal, getcontext
+from decimal import Decimal, localcontext
 
-getcontext().prec = 80
 
 
 def to_base_units(amount: str, decimals: int) -> int:
     """Decimal string -> integer base units at the given token decimals."""
-    scaled = Decimal(str(amount)) * (Decimal(10) ** decimals)
-    if scaled != scaled.to_integral_value():
-        raise ValueError(f"{amount} has more precision than {decimals} decimals")
-    return int(scaled)
+    with localcontext() as ctx:
+        ctx.prec = 80
+        scaled = Decimal(str(amount)) * (Decimal(10) ** decimals)
+        if scaled != scaled.to_integral_value():
+            raise ValueError(f"{amount} has more precision than {decimals} decimals")
+        return int(scaled)
 
 
 def from_base_units(base: int, decimals: int) -> str:
