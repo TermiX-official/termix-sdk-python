@@ -17,6 +17,9 @@ async def paginate(fetch_page: Callable[[int], Awaitable[Dict[str, Any]]], start
 
 
 async def collect(gen: AsyncIterator[Any], limit: int = 2**31) -> List[Any]:
+    """Collect up to limit items, leaving the iterator untouched for nonpositive limits."""
+    if limit <= 0:
+        return []
     out: List[Any] = []
     async for item in gen:
         out.append(item)
