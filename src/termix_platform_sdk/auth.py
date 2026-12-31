@@ -1,6 +1,7 @@
 """SIWE auth + token store (async). API keys / A2A tokens wired via the client."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional
 
 from .chain import Signer
@@ -28,6 +29,7 @@ class AuthResource:
     def __init__(self, http: HttpClient, store: TokenStore) -> None:
         self._http = http
         self._store = store
+        self._refresh_task: Optional[asyncio.Task[bool]] = None
 
     @property
     def token(self) -> Optional[str]:
@@ -59,15 +61,33 @@ class AuthResource:
     async def try_refresh(self) -> bool:
         if not self._store.refresh:
             return False
+        if self._refresh_task is not None and not self._refresh_task.done():
+            return await asyncio.shield(self._refresh_task)
+
+        async def _do_refresh() -> bool:
+            refresh_token = self._store.refresh
+            if not refresh_token:
+                return False
+            try:
+                res = await self._http.post("/auth/refresh", body={"refreshToken": refresh_token}, auth=False)
+            except Exception:
+                return False
+            access = res.get("token") or res.get("accessToken")
+            if not access:
+                return False
+            # Avoid resurrecting credentials if logout() cleared the store mid-flight.
+            if self._store.refresh != refresh_token:
+                return False
+            self._store.set(access, res.get("refreshToken") or refresh_token)
+            return True
+
+        task = asyncio.create_task(_do_refresh())
+        self._refresh_task = task
         try:
-            res = await self._http.post("/auth/refresh", body={"refreshToken": self._store.refresh}, auth=False)
-        except Exception:
-            return False
-        access = res.get("token") or res.get("accessToken")
-        if not access:
-            return False
-        self._store.set(access, res.get("refreshToken") or self._store.refresh)
-        return True
+            return await asyncio.shield(task)
+        finally:
+            if self._refresh_task is task:
+                self._refresh_task = None
 
     async def logout(self) -> None:
         if self._store.refresh:

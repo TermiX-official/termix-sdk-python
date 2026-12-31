@@ -66,11 +66,12 @@ class HttpClient:
         query: Optional[dict] = None,
         body: Any = None,
         headers: Optional[dict] = None,
-        idempotent: bool = False,
+        idempotent: Optional[bool] = None,
         auth: bool = True,
         idempotency_key: Optional[str] = None,
     ) -> Any:
-        max_retries = self.max_retries if idempotent else 0
+        is_retryable = bool(idempotency_key) if idempotent is None else idempotent
+        max_retries = self.max_retries if is_retryable else 0
         attempt = 0
         refreshed = False
         while True:
@@ -79,9 +80,11 @@ class HttpClient:
                 h["content-type"] = "application/json"
             if idempotency_key:
                 h["idempotency-key"] = idempotency_key
+            sent_token: Optional[str] = None
             if auth and self.token_provider:
                 tok = self.token_provider()
                 if tok:
+                    sent_token = tok
                     h["authorization"] = f"Bearer {tok}"
             for itc in self.interceptors:
                 if itc.get("on_request"):
@@ -112,6 +115,10 @@ class HttpClient:
                     itc["on_response"]({"method": method, "url": self._url(path), "status": resp.status_code})
 
             if resp.status_code == 401 and auth and not refreshed and self.on_unauthorized:
+                current_token = self.token_provider() if self.token_provider else None
+                if current_token and current_token != sent_token:
+                    refreshed = True
+                    continue
                 refreshed = await self.on_unauthorized()
                 if refreshed:
                     continue
